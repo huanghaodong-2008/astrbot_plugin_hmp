@@ -315,7 +315,7 @@ class Canvas:
         y = self.h - 36
         self.divider(20, y, self.w - 40, (255, 255, 255, 22))
         self.text(22, y + 12, "%s · %s" % (left, time.strftime("%m-%d %H:%M")), 11, DIM)
-        self.text(self.w - 22, y + 12, "作者 鹿途-商洛 · QQ交流群 573384844", 11, DIM, anchor="ra")
+        self.text(self.w - 22, y + 12, "作者 鹿途-商洛 · QQ交流群 567883529", 11, DIM, anchor="ra")
         return y
 
     def save(self, path: str, quality: int = 92) -> str:
@@ -510,7 +510,7 @@ def status_card(st: dict, total: Optional[int], cn: Optional[int],
     fb = h - 46
     c.divider(20, fb, 720, (255, 255, 255, 26))
     c.text(22, fb + 12, "鹿途商洛研发 · 接口实时数据 %s" % time.strftime("%m-%d %H:%M"), 11, DIM)
-    c.text(738, fb + 12, "作者 鹿途-商洛 · QQ交流群 573384844", 11, DIM, anchor="ra")
+    c.text(738, fb + 12, "作者 鹿途-商洛 · QQ交流群 567883529", 11, DIM, anchor="ra")
     return c.img
 
 
