@@ -27,6 +27,45 @@ GOLD = (232, 185, 106)
 BLUE = (56, 189, 248)
 RED = (239, 106, 106)
 AMBER = (245, 166, 35)
+CYAN = (34, 211, 238)
+BRAND = (41, 171, 226)
+
+_ASSET_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
+_BRAND_CACHE: dict = {}
+_WORDMARK_CACHE: dict = {}
+
+
+def _wordmark(height_px: int):
+    """官方 HaulMP 字标（白色，透明底）。"""
+    if height_px in _WORDMARK_CACHE:
+        return _WORDMARK_CACHE[height_px]
+    im = None
+    try:
+        src = Image.open(os.path.join(_ASSET_DIR, "haulmp-wordmark.png")).convert("RGBA")
+        w = int(src.width * (height_px / src.height))
+        im = src.resize((int(w * S), int(height_px * S)), Image.LANCZOS)
+    except Exception:  # noqa: BLE001
+        im = None
+    _WORDMARK_CACHE[height_px] = im
+    return im
+
+
+def _brand_icon(size_px: int):
+    """官方 HaulMP 应用图标（圆角）。"""
+    if size_px in _BRAND_CACHE:
+        return _BRAND_CACHE[size_px]
+    im = None
+    try:
+        im = Image.open(os.path.join(_ASSET_DIR, "haulmp-icon.png")).convert("RGBA")
+        im = im.resize((int(size_px * S), int(size_px * S)), Image.LANCZOS)
+        mask = Image.new("L", im.size, 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            [0, 0, im.size[0] - 1, im.size[1] - 1], radius=int(size_px * S * 0.26), fill=255)
+        im.putalpha(mask)
+    except Exception:  # noqa: BLE001
+        im = None
+    _BRAND_CACHE[size_px] = im
+    return im
 
 _FONT_CACHE: dict[tuple, ImageFont.FreeTypeFont] = {}
 
@@ -180,23 +219,20 @@ class Canvas:
     # ---------- 基础绘制 ----------
     def _background(self):
         w, h = self.w * S, self.h * S
+        top, bot = (11, 19, 30), (4, 7, 12)
         grad = Image.new("RGB", (1, h))
         for y in range(h):
-            t = y / max(1, h - 1)
-            grad.putpixel(
-                (0, y),
-                tuple(int(10 * (1 - t) + 8 * t) for _ in range(3)),
-            )
-        self.img = grad.resize((w, h))
-        # 顶部光晕
+            t = (y / max(1, h - 1)) ** 0.9
+            grad.putpixel((0, y), tuple(int(top[i] * (1 - t) + bot[i] * t) for i in range(3)))
+        base = grad.resize((w, h)).convert("RGBA")
         glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         gd = ImageDraw.Draw(glow)
-        gd.ellipse(
-            [int(w * 0.06), -int(h * 0.22), int(w * 0.94), int(h * 0.42)],
-            fill=self.accent + (14,),
-        )
-        glow = glow.filter(ImageFilter.GaussianBlur(int(90 * S)))
-        self.img = Image.alpha_composite(self.img.convert("RGBA"), glow).convert("RGB")
+        gd.ellipse([int(-w * 0.10), -int(h * 0.45), int(w * 0.62), int(h * 0.22)],
+                   fill=self.accent + (34,))
+        gd.ellipse([int(w * 0.48), int(h * 0.58), int(w * 1.20), int(h * 1.30)],
+                   fill=self.accent2 + (24,))
+        glow = glow.filter(ImageFilter.GaussianBlur(int(110 * S)))
+        self.img = Image.alpha_composite(base, glow).convert("RGB")
         self.d = ImageDraw.Draw(self.img)
 
     def text(
@@ -297,19 +333,29 @@ class Canvas:
             )
 
     def header(self, title: str, brand: str, sub: str = "") -> int:
-        self.accent_bar(18, 22, 30, 4)
-        self.text(32, 20, title, 22, WHITE, bold=True)
+        x = 20
+        wm = _wordmark(24)
+        t = str(title)
+        for pre in ("HaulMP ", "HaulMP", "HMP查询机器人", "HMP"):
+            if t.startswith(pre):
+                t = t[len(pre):].strip()
+                break
+        if wm is not None:
+            self.img.paste(wm, (int(x * S), int(19 * S)), wm)
+            x += wm.width / S + 13
+        self.text(x, 20, t or "查询", 21, WHITE, bold=True)
         bf = _font(11, True)
         bw = self.d.textlength(brand, font=bf) / S
-        bx = self.w - 20 - bw - 26
-        self.d.rounded_rectangle([bx * S, 20 * S, (self.w - 20) * S, 44 * S], radius=12 * S,
-                                 outline=_solid(self.accent, 90, base=(20, 22, 26)), width=S)
-        self.d.ellipse([(bx + 10) * S, 28 * S, (bx + 17) * S, 35 * S], fill=self.accent)
-        self.text(bx + 22, 25, brand, 11, self.accent, bold=True)
+        bx = self.w - 20 - bw - 24
+        self.d.rounded_rectangle([bx * S, 22 * S, (self.w - 20) * S, 46 * S], radius=12 * S,
+                                 fill=_solid(self.accent, 18, base=(12, 19, 29)),
+                                 outline=_solid(self.accent, 80, base=(12, 19, 29)), width=S)
+        self.d.ellipse([(bx + 10) * S, 30 * S, (bx + 16) * S, 36 * S], fill=self.accent)
+        self.text(bx + 21, 27, brand, 11, self.accent, bold=True)
         if sub:
-            self.text(32, 50, sub, 12.5, GRAY)
-            return 78
-        return 62
+            self.text(20, 54, sub, 12.5, GRAY)
+            return 82
+        return 64
 
     def footer(self, left: str = "鹿途商洛研发 · 接口实时数据") -> int:
         y = self.h - 36
@@ -381,16 +427,32 @@ def menu_card(prefix: str = "") -> Image.Image:
     ]
     cols = 2
     rows = math.ceil(len(items) / cols)
-    item_h = 62
-    c = Canvas(760, 78 + rows * item_h + 56, GREEN, BLUE)
-    c.header("HaulMP 查询机器人", "COMMANDS", "全部功能图片输出 · 指令末尾 H 可省略")
+    item_h, gap = 76, 10
+    head = 96
+    c = Canvas(760, head + rows * item_h + 54, CYAN, BRAND)
+    c.header("HaulMP 查询机器人", "COMMANDS", "全部功能均为图片输出 · 指令末尾 H 可省略")
     for i, (cmd, desc) in enumerate(items):
         col, row = i % cols, i // cols
-        x = 20 + col * 364
-        y = 78 + row * item_h
-        c.panel(x, y, 356, 54, 12, PANEL_2, (255, 255, 255, 14))
-        c.text(x + 14, y + 12, prefix + cmd, 14.5, WHITE, bold=True, max_w=330)
-        c.text(x + 14, y + 33, desc, 11.5, GRAY, max_w=330)
+        x = 20 + col * 362
+        y = head + row * item_h
+        c.d.rounded_rectangle([x * S, y * S, (x + 358) * S, (y + item_h - gap) * S],
+                              radius=14 * S,
+                              fill=_solid((255, 255, 255, 10), base=(13, 20, 31)),
+                              outline=_solid((255, 255, 255, 22), base=(13, 20, 31)),
+                              width=1 * S)
+        c.d.ellipse([(x + 326) * S, (y + 19) * S, (x + 342) * S, (y + 35) * S],
+                    fill=_solid(c.accent2, 26, base=(13, 20, 31)))
+        label = prefix + cmd
+        tx = x + 17
+        if label.endswith("H"):
+            head_txt = label[:-1]
+            c.text(tx, y + 13, head_txt, 15.5, WHITE, bold=True, max_w=270)
+            hx = tx + c.text_w(head_txt, 15.5, True)
+            c.text(hx, y + 13, "H", 15.5, c.accent, bold=True)
+        else:
+            c.text(tx, y + 13, label, 15.5, WHITE, bold=True, max_w=300)
+        c.text(tx, y + 39, desc, 11.5, GRAY, max_w=290)
+        c.text(x + 334, y + 17, "›", 17, _solid(c.accent2, 255, base=(13, 20, 31)), anchor="ma")
     c.footer("直接发送指令 · 例：服务器H")
     return c.img
 
@@ -421,13 +483,11 @@ def status_card(st: dict, total: Optional[int], cn: Optional[int],
     c = Canvas(760, h, GREEN, BLUE)
 
     # ---------- 头部 ----------
-    c.accent_bar(22, 22, 30, 4, GREEN)
-    c.text(36, 18, "HaulMP 服务器状态", 21, WHITE, bold=True)
-    chip_txt = "● 在线 %d 台" % len([x for x in srv if x.get("online")]) if srv else ("● 在线" if online else "● 离线")
-    c.chip(738 - c.text_w(chip_txt, 12) - 22, 22, chip_txt, GREEN, (18, 36, 28), 12, 11, 26)
+    n_on = len([x for x in srv if x.get("online")]) if srv else (1 if online else 0)
+    c.header("HaulMP 服务器状态", "ONLINE %d" % n_on if n_on else "OFFLINE")
 
     ratio = p_total / cap if cap else 0
-    c.text(36, 54, "共 %d 台 · 总在线 %s / %s（%d%%）· 更新 %s" % (
+    c.text(20, 54, "共 %d 台 · 总在线 %s / %s（%d%%）· 更新 %s" % (
         len(srv) or 1, fmt_num(p_total), fmt_num(cap), int(round(ratio * 100)),
         time.strftime("%m-%d %H:%M")), 12, GRAY, max_w=690)
 
@@ -1482,13 +1542,7 @@ def _kit_card(w, title, sub="", pill=None, tiles=None, sections=None, items=None
     items = items or []
     h = 108 + _kit_tiles_h(tiles) + _kit_secs_h(sections) + _kit_items_h(items) + 58
     c = Canvas(w, h, accent, BLUE)
-    c.accent_bar(22, 24, 30, 4, accent)
-    c.text(40, 18, title, 21, WHITE, bold=True)
-    if pill:
-        ptxt, pcol = pill
-        c.chip(c.w - 20 - c.text_w(ptxt, 11.5) - 22, 22, ptxt, pcol, (0, 0, 0, 0), 11.5, 11, 26)
-    if sub:
-        c.text(24, 52, sub, 11.5, GRAY)
+    c.header(title, pill[0] if pill else "HAULMP", sub)
     y = 88
 
     if tiles:
@@ -1559,9 +1613,7 @@ def notice_card(title: str, message: str, accent: tuple = GOLD, brand: str = "NO
     lines = max(1, len(wrap_text(message, _font(12.5, False), 600 * S)))
     h = 100 + lines * 22 + 50
     c = Canvas(660, h, accent, accent)
-    c.accent_bar(22, 24, 30, 4, accent)
-    c.text(40, 18, title, 21, WHITE, bold=True)
-    c.chip(c.w - 20 - c.text_w(brand, 11) - 20, 22, brand, accent, (0, 0, 0, 0), 11, 10, 24)
+    c.header(title, brand)
     c.wrap(24, 66, message, 12.5, GRAY, 612, 22)
     c.footer()
     return c.img
@@ -1572,9 +1624,7 @@ def error_card(message: str, hint: str = "") -> Image.Image:
     lines = max(1, len(wrap_text(body, _font(12.5, False), 600 * S)))
     h = 100 + lines * 22 + 50
     c = Canvas(660, h, RED, RED)
-    c.accent_bar(22, 24, 30, 4, RED)
-    c.text(40, 18, "查询失败", 21, WHITE, bold=True)
-    c.chip(c.w - 20 - c.text_w("ERROR", 11) - 20, 22, "ERROR", RED, (0, 0, 0, 0), 11, 10, 24)
+    c.header("查询失败", "ERROR")
     c.wrap(24, 66, body, 12.5, (222, 176, 176), 612, 22)
     c.footer("换个指令或稍后重试")
     return c.img

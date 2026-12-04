@@ -26,7 +26,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
-VERSION = "2.3.4"
+VERSION = "2.4.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -186,7 +186,7 @@ _HUB = [
         ("版本T / 封禁T", "版本 · 封禁记录"),
         ("绑定T · 我的T", "账号绑定与自助查询"),
     ]),
-    ("HaulMP", "v2.3.4", R.GREEN, "名字和编号都能查", [
+    ("HaulMP", "v2.4.0", R.GREEN, "名字和编号都能查", [
         ("查询H 名字或编号", "档案 + 头像 + 模糊背景"),
         ("我的H", "直接查绑定账号"),
         ("服务器H", "在线 / 容量 / 司机快照"),
