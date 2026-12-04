@@ -26,7 +26,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
-VERSION = "2.4.1"
+VERSION = "2.4.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -55,30 +55,97 @@ def _resolve_data_dir():
 DATA_DIR = _resolve_data_dir()
 
 
-def _migrate():
-    """旧版把数据写在插件目录 data/ 下，这里只补缺失，不覆盖已有。"""
+def _data_candidates():
+    """可能残留旧数据的目录：插件目录 data/ 与插件区里的 .bak 备份目录。"""
+    out = []
     legacy = os.path.join(HERE, "data")
-    if not os.path.isdir(legacy) or os.path.abspath(legacy) == os.path.abspath(DATA_DIR):
+    if os.path.isdir(legacy):
+        out.append(legacy)
+    try:
+        plug_root = os.path.dirname(HERE)
+        for name in os.listdir(plug_root):
+            if not name.startswith("astrbot_plugin_hmp"):
+                continue
+            sub = os.path.join(plug_root, name, "data")
+            if os.path.isdir(sub) and os.path.abspath(sub) != os.path.abspath(DATA_DIR):
+                out.append(sub)
+    except Exception:
+        pass
+    return out
+
+
+def _fix_avatar_nesting():
+    """早期迁移把 avatars 套了一层 avatars/，这里把内层文件提上来。"""
+    outer = os.path.join(DATA_DIR, "avatars")
+    inner = os.path.join(outer, "avatars")
+    if not os.path.isdir(inner):
         return
     try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        for name in ("qq_bindings.json", "rank_cache.json"):
-            src = os.path.join(legacy, name)
-            dst = os.path.join(DATA_DIR, name)
-            if os.path.isfile(src) and not os.path.exists(dst):
-                shutil.copy2(src, dst)
-        src = os.path.join(legacy, "avatars")
-        dst = os.path.join(DATA_DIR, "avatars")
-        if os.path.isdir(src) and not os.path.isdir(dst):
-            shutil.copytree(src, dst)
-        # 旧版截图模板与临时图本插件不用，清掉，避免每次升级整目录备份拖时间
-        for junk in ("temp", "t2i_templates"):
-            jp = os.path.join(legacy, junk)
-            if os.path.isdir(jp):
-                shutil.rmtree(jp, ignore_errors=True)
-                logger.info("[HMP] 已清理旧缓存 %s" % junk)
+        for n in os.listdir(inner):
+            src = os.path.join(inner, n)
+            dst = os.path.join(outer, n)
+            if os.path.exists(dst):
+                continue
+            shutil.move(src, dst)
+        shutil.rmtree(inner, ignore_errors=True)
+        logger.info("[HMP] 已修正 avatars 目录嵌套")
     except Exception:
-        logger.warning("[HMP] 旧数据迁移跳过")
+        pass
+
+
+def _migrate():
+    """升级覆盖插件目录后，把绑定/缓存/头像从旧位置捞回 plugin_data。"""
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+    except Exception:
+        logger.warning("[HMP] 数据目录不可写：%s" % DATA_DIR)
+        return
+    _fix_avatar_nesting()
+    cands = _data_candidates()
+    for name in ("qq_bindings.json", "rank_cache.json", "bindings.json",
+                 "player_map.json", "player_index.json", "ranks.json"):
+        dst = os.path.join(DATA_DIR, name)
+        if os.path.exists(dst):
+            continue
+        best, best_t = None, -1.0
+        for c in cands:
+            f = os.path.join(c, name)
+            if os.path.isfile(f):
+                t = os.path.getmtime(f)
+                if t > best_t:
+                    best, best_t = f, t
+        if best:
+            try:
+                shutil.copy2(best, dst)
+                logger.info("[HMP] 已恢复 %s（来自 %s）" % (name, best))
+            except Exception:
+                logger.warning("[HMP] 恢复 %s 失败" % name)
+    src = os.path.join(HERE, "data", "avatars")
+    dst = os.path.join(DATA_DIR, "avatars")
+    if os.path.isdir(src) and not os.path.isdir(dst):
+        try:
+            shutil.copytree(src, dst)
+        except Exception:
+            pass
+    # 内置编号索引：全新安装的机器没有 player_map，用包里的种子兜底
+    dst_map = os.path.join(DATA_DIR, "player_map.json")
+    seed = os.path.join(HERE, "assets", "player_map.seed.json.gz")
+    if not os.path.exists(dst_map) and os.path.isfile(seed):
+        try:
+            import gzip
+            raw = gzip.decompress(open(seed, "rb").read())
+            with open(dst_map, "wb") as f:
+                f.write(raw)
+            logger.info("[HMP] 已释放内置编号索引 %d 条" % len(json.loads(raw.decode("utf-8"))))
+        except Exception:
+            logger.warning("[HMP] 内置编号索引释放失败")
+
+    # 旧版截图模板与临时图本插件不用，清掉，避免每次升级整目录备份拖时间
+    for junk in ("temp", "t2i_templates"):
+        jp = os.path.join(HERE, "data", junk)
+        if os.path.isdir(jp):
+            shutil.rmtree(jp, ignore_errors=True)
+            logger.info("[HMP] 已清理旧缓存 %s" % junk)
 
 
 # ---------- 发送：直接走 AstrBot 的 aiocqhttp 连接 ----------
@@ -192,7 +259,7 @@ _HUB = [
         ("版本T / 封禁T", "版本 · 封禁记录"),
         ("绑定T · 我的T", "账号绑定与自助查询"),
     ]),
-    ("HaulMP", "v2.4.1", R.GREEN, "名字和编号都能查", [
+    ("HaulMP", "v2.4.3", R.GREEN, "名字和编号都能查", [
         ("查询H 名字或编号", "档案 + 头像 + 模糊背景"),
         ("我的H", "直接查绑定账号"),
         ("服务器H", "在线 / 容量 / 司机快照"),
@@ -245,8 +312,13 @@ class HMPPlugin(Star):
                 pass
         except Exception:
             logger.error("[HMP] 初始化失败\n" + traceback.format_exc(limit=4))
-        logger.info("[HMP] 查询姬就绪（v%s 官方视觉 · 初始化 %.0f ms）"
-                    % (VERSION, (time.perf_counter() - _t0) * 1000))
+        try:
+            _n = len(json.load(io.open(os.path.join(DATA_DIR, "qq_bindings.json"),
+                                      encoding="utf-8")))
+        except Exception:
+            _n = 0
+        logger.info("[HMP] 查询姬就绪（v%s 官方视觉 · 绑定 %d · 初始化 %.0f ms）"
+                    % (VERSION, _n, (time.perf_counter() - _t0) * 1000))
 
     def _c(self, k, d):
         try:
@@ -292,12 +364,16 @@ class HMPPlugin(Star):
         return os.path.join(DATA_DIR, "qq_bindings.json")
 
     def _bind_all(self):
-        try:
-            with open(self._bind_file(), "r", encoding="utf-8") as f:
-                d = json.load(f)
-            return d if isinstance(d, dict) else {}
-        except Exception:
-            return {}
+        p = self._bind_file()
+        for path in (p, p + ".bak"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if isinstance(d, dict):
+                    return d
+            except Exception:
+                continue
+        return {}
 
     def _bind_save(self, d):
         try:
@@ -306,6 +382,10 @@ class HMPPlugin(Star):
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(d, f, ensure_ascii=False, indent=1)
             os.replace(tmp, p)
+            try:
+                shutil.copy2(p, p + ".bak")
+            except Exception:
+                pass
         except Exception:
             logger.error("[HMP] 绑定写入失败\n" + traceback.format_exc(limit=2))
 
@@ -327,6 +407,7 @@ class HMPPlugin(Star):
         self._bind_save(d)
 
     async def _resolve_bind_target(self, arg):
+        """返回 (info, 失败原因)；失败原因："" / no_map / timeout / net / not_found。"""
         a = (arg or "").strip()
         m = re.fullmatch(r"(?:#|＃|hmp|HMP)?\s*(\d{1,7})", a)
         handle, no = None, None
@@ -336,21 +417,30 @@ class HMPPlugin(Star):
                 handle = await self.api.resolve_player_no(no)
             except Exception:
                 handle = None
-            handle = handle or m.group(1)
+            if not handle or handle == "__timeout__":
+                return None, "no_map"
         else:
             try:
                 handle = await self.api.resolve_handle(a) or a
             except Exception:
                 handle = a
-        full = await self.api.profile_full(handle)
+        try:
+            full = await self.api.profile_full(handle)
+        except Exception:
+            return None, "net"
         mem = full.get("member") if isinstance(full.get("member"), dict) else None
         if not mem:
-            return None
+            err = getattr(self.api, "last_error", "") or ""
+            return None, ("timeout" if err == "timeout" else
+                          ("net" if err == "net" else "not_found"))
         if not no:
             raw_no = mem.get("no") or mem.get("playerNo") or mem.get("player_no")
-            no = raw_no or self.api.load_map().get(str(mem.get("handle") or "").lower())
+            try:
+                no = raw_no or self.api.load_map().get(str(mem.get("handle") or "").lower())
+            except Exception:
+                no = raw_no
         return {"handle": mem.get("handle") or handle, "no": no,
-                "name": mem.get("displayName") or mem.get("handle")}
+                "name": mem.get("displayName") or mem.get("handle")}, ""
 
     async def _dispatch(self, text):
         if self.api is None:
@@ -382,10 +472,22 @@ class HMPPlugin(Star):
                 return _png(R.notice_card("绑定用法",
                                           "「绑定H shangluo」或「绑定H 1972」，论坛名和编号都行。",
                                           R.AMBER, "BIND"))
-            info = await self._resolve_bind_target(arg)
+            info, why = await self._resolve_bind_target(arg)
             if not info:
+                if why == "no_map":
+                    return _png(R.notice_card("编号 %s 不在本地索引" % arg,
+                                              "先用论坛 ID 绑定，例如「绑定H shangluo」；"
+                                              "编号索引由后台慢慢补齐。", R.AMBER, "BIND"))
+                if why == "timeout":
+                    return _png(R.notice_card("HaulMP 接口响应超时",
+                                              "隔 10 秒再发一次「绑定H %s」即可。" % arg,
+                                              R.AMBER, "BIND"))
+                if why == "net":
+                    return _png(R.notice_card("连不上 HaulMP 论坛",
+                                              "检查这台机器的网络后重试「绑定H %s」。" % arg,
+                                              R.RED, "BIND"))
                 return _png(R.notice_card("找不到「%s」" % arg,
-                                          "论坛 ID 要区分拼写；编号格式如 1972 / #1972。",
+                                          "HaulMP 里没有这个论坛 ID，核对拼写后再试。",
                                           R.RED, "BIND"))
             self._bind_set(self._uid, info)
             return _png(R.notice_card("已绑定 HaulMP 账号",

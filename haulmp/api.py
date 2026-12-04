@@ -37,6 +37,7 @@ NO_LOOKUP_TIMEOUT = "__timeout__"
 class HaulMPAPI:
     def __init__(self, avatar_cache_dir: Optional[str] = None):
         self.session: Optional[aiohttp.ClientSession] = None
+        self.last_error = ""
         self._memo: dict[str, tuple[float, Any]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self.avatar_dir = avatar_cache_dir
@@ -148,9 +149,15 @@ class HaulMPAPI:
     async def profile_full(self, key: str) -> dict:
         """成员详情整包：member + deliveries + recent + memberRoles。"""
         try:
-            d = await asyncio.wait_for(self.get_json(f"{API}/u/{key}", ttl=300), timeout=4.0)
-        except Exception:  # noqa: BLE001
+            d = await asyncio.wait_for(self.get_json(f"{API}/u/{key}", ttl=300), timeout=9.0)
+        except asyncio.TimeoutError:
+            self.last_error = "timeout"
             return {}
+        except Exception as e:  # noqa: BLE001
+            msg = str(e)
+            self.last_error = "http404" if "HTTP 404" in msg else "net"
+            return {}
+        self.last_error = ""
         return d if isinstance(d, dict) else {}
 
     # ---------- HMP 玩家编号 → 论坛 ID ----------
