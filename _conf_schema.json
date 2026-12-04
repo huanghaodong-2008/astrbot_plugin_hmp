@@ -1,0 +1,22 @@
+{
+  "cache_ttl": {
+    "type": "int",
+    "description": "玩家实时数据缓存秒数（越小越实时，接口数据量较大）",
+    "default": 30
+  },
+  "max_match": {
+    "type": "int",
+    "description": "同名/模糊匹配时最多显示几个玩家",
+    "default": 3
+  },
+  "allow_all_groups": {
+    "type": "bool",
+    "description": "是否所有群都响应；关闭后只响应白名单群",
+    "default": true
+  },
+  "group_whitelist": {
+    "type": "list",
+    "description": "群白名单（群号，每行一个）",
+    "default": []
+  }
+}

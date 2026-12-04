@@ -1,0 +1,6 @@
+name: astrbot_plugin_hmp
+display_name: HMP查询
+desc: HMP查询 · HaulMP 平台数据查询插件（档案 / 服务器 / 版本 / 注册 / 路况，图片卡片回复）
+version: 2.3.1
+author: 桃雾
+repo: https://github.com/huanghaodong-2008/astrbot_plugin_hmp
