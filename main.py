@@ -26,7 +26,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
-VERSION = "2.4.3"
+VERSION = "2.4.4"
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -130,7 +130,14 @@ def _migrate():
     # 内置编号索引：全新安装的机器没有 player_map，用包里的种子兜底
     dst_map = os.path.join(DATA_DIR, "player_map.json")
     seed = os.path.join(HERE, "assets", "player_map.seed.json.gz")
-    if not os.path.exists(dst_map) and os.path.isfile(seed):
+    _have = 0
+    if os.path.exists(dst_map):
+        try:
+            with open(dst_map, "r", encoding="utf-8") as f:
+                _have = len(json.load(f) or {})
+        except Exception:
+            _have = 0
+    if _have < 1000 and os.path.isfile(seed):
         try:
             import gzip
             raw = gzip.decompress(open(seed, "rb").read())
@@ -259,7 +266,7 @@ _HUB = [
         ("版本T / 封禁T", "版本 · 封禁记录"),
         ("绑定T · 我的T", "账号绑定与自助查询"),
     ]),
-    ("HaulMP", "v2.4.3", R.GREEN, "名字和编号都能查", [
+    ("HaulMP", "v2.4.4", R.GREEN, "名字和编号都能查", [
         ("查询H 名字或编号", "档案 + 头像 + 模糊背景"),
         ("我的H", "直接查绑定账号"),
         ("服务器H", "在线 / 容量 / 司机快照"),
@@ -406,6 +413,47 @@ class HMPPlugin(Star):
         d.pop(str(uid or ""), None)
         self._bind_save(d)
 
+    async def _diag_text(self):
+        """逐接口探测，返回多行文本，直接发成卡片。"""
+        from haulmp import api as A
+
+        if self.api is None:
+            self.api = HaulMPAPI(os.path.join(DATA_DIR, "avatars"))
+            await self.api.start()
+        targets = [
+            ("服务器状态", A.STATUS_URL),
+            ("论坛玩家", A.API + "/u/shangluo"),
+            ("论坛成员", A.API + "/members?page=1"),
+            ("地图服务器", A.SERVERS_URL),
+            ("实时路况", A.LIVE_URL),
+            ("TMP 版本", A.TMP_VERSION),
+        ]
+        lines = []
+        ok_n = 0
+        for name, url in targets:
+            t0 = time.perf_counter()
+            try:
+                async def _one():
+                    async with self.api.session.get(url) as resp:
+                        return resp.status, await resp.read()
+                r_status, body = await asyncio.wait_for(_one(), 12)
+                ms = (time.perf_counter() - t0) * 1000
+                if r_status == 200:
+                    ok_n += 1
+                    lines.append("OK    %s   %d  %d B  %.0f ms" % (name, r_status, len(body), ms))
+                else:
+                    lines.append("FAIL  %s   HTTP %d  %.0f ms" % (name, r_status, ms))
+            except Exception as e:
+                ms = (time.perf_counter() - t0) * 1000
+                lines.append("FAIL  %s   %s  %.0f ms" % (name, type(e).__name__, ms))
+        lines.append("")
+        lines.append("通过 %d / %d 项" % (ok_n, len(targets)))
+        if ok_n == 0:
+            lines.append("全部失败：这台机器连不上 HaulMP，检查代理/防火墙/出口 IP。")
+        elif ok_n < len(targets):
+            lines.append("部分失败：看上面 ✗ 那几行的状态码。")
+        return "\n".join(lines)
+
     async def _resolve_bind_target(self, arg):
         """返回 (info, 失败原因)；失败原因："" / no_map / timeout / net / not_found。"""
         a = (arg or "").strip()
@@ -454,6 +502,10 @@ class HMPPlugin(Star):
 
         if not rest or low in ("帮助", "help", "菜单", "menu", "指令", "功能", "插件", "插件列表"):
             return _png(R.menu_card(""))
+
+        if low.startswith(("诊断", "自检", "diag")):
+            return _png(R.notice_card("HaulMP 接口自检",
+                                      await self._diag_text(), R.CYAN, "DIAG"))
 
         if low.startswith(("我的绑定", "绑定查询")):
             rec = self._bind_get(self._uid)
