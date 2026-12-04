@@ -26,7 +26,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
-VERSION = "2.3.2"
+VERSION = "2.3.3"
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -186,7 +186,7 @@ _HUB = [
         ("版本T / 封禁T", "版本 · 封禁记录"),
         ("绑定T · 我的T", "账号绑定与自助查询"),
     ]),
-    ("HaulMP", "v2.3.2", R.GREEN, "名字和编号都能查", [
+    ("HaulMP", "v2.3.3", R.GREEN, "名字和编号都能查", [
         ("查询H 名字或编号", "档案 + 头像 + 模糊背景"),
         ("我的H", "直接查绑定账号"),
         ("服务器H", "在线 / 容量 / 司机快照"),
@@ -355,7 +355,7 @@ class HMPPlugin(Star):
         hmp_head = bool(re.match(r"^(?:查询)?(?:hmp|h(?![a-zA-Z]))", raw, re.I))
 
         if not rest or low in ("帮助", "help", "菜单", "menu", "指令", "功能", "插件", "插件列表"):
-            return _png(R.menu_card("") if hmp_head else R.hub_card(_HUB))
+            return _png(R.menu_card(""))
 
         if low.startswith(("我的绑定", "绑定查询")):
             rec = self._bind_get(self._uid)
