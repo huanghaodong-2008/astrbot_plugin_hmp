@@ -1,7 +1,7 @@
 """AstrBot 插件：HaulMP 查询机器人（HMP查询）
 
 数据层与渲染层随插件自带（haulmp/api.py、haulmp/render.py），
-卡片风格与老版本一致：绿黑主题、大数字、徽章墙、双列资料。
+卡片使用 HaulMP 官方视觉：官方字标页眉、青蓝配色、深海军蓝底。
 
 指令（群里免 @，大小写不限）：
   查询h / h / hmp / 菜单              指令表
@@ -9,7 +9,7 @@
   注册人数                             全站注册 + 中国注册
   版本H                                HaulMP 客户端 + 欧卡/美卡版本
   查询H 名字/编号                      玩家详情（档案 + 车队 + 最近运输）
-  路况H                                全平台事故 / 施工 / 交警 / 地磅
+  路况H                                全平台事故 / 施工 / 交警 / 障碍物 / 检查站
 """
 import asyncio
 import base64
@@ -26,7 +26,7 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -71,6 +71,12 @@ def _migrate():
         dst = os.path.join(DATA_DIR, "avatars")
         if os.path.isdir(src) and not os.path.isdir(dst):
             shutil.copytree(src, dst)
+        # 旧版截图模板与临时图本插件不用，清掉，避免每次升级整目录备份拖时间
+        for junk in ("temp", "t2i_templates"):
+            jp = os.path.join(legacy, junk)
+            if os.path.isdir(jp):
+                shutil.rmtree(jp, ignore_errors=True)
+                logger.info("[HMP] 已清理旧缓存 %s" % junk)
     except Exception:
         logger.warning("[HMP] 旧数据迁移跳过")
 
@@ -186,7 +192,7 @@ _HUB = [
         ("版本T / 封禁T", "版本 · 封禁记录"),
         ("绑定T · 我的T", "账号绑定与自助查询"),
     ]),
-    ("HaulMP", "v2.4.0", R.GREEN, "名字和编号都能查", [
+    ("HaulMP", "v2.4.1", R.GREEN, "名字和编号都能查", [
         ("查询H 名字或编号", "档案 + 头像 + 模糊背景"),
         ("我的H", "直接查绑定账号"),
         ("服务器H", "在线 / 容量 / 司机快照"),
@@ -225,6 +231,7 @@ class HMPPlugin(Star):
         self._uid = ""
 
     async def initialize(self):
+        _t0 = time.perf_counter()
         _migrate()
         os.makedirs(DATA_DIR, exist_ok=True)
         cache = os.path.join(DATA_DIR, "avatars")
@@ -238,7 +245,8 @@ class HMPPlugin(Star):
                 pass
         except Exception:
             logger.error("[HMP] 初始化失败\n" + traceback.format_exc(limit=4))
-        logger.info("[HMP] 查询姬就绪（v%s 绿黑卡片）" % VERSION)
+        logger.info("[HMP] 查询姬就绪（v%s 官方视觉 · 初始化 %.0f ms）"
+                    % (VERSION, (time.perf_counter() - _t0) * 1000))
 
     def _c(self, k, d):
         try:
